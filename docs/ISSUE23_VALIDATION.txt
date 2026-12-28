@@ -1,0 +1,291 @@
+Passenger MOD Builder 1.1.0-beta.11 / Issue #23 修正・検証記録
+※初回PR時点の履歴（6c61e2739b318de060c739cfd09496b41177431c）。出力先の.partial方式はレビューにより廃止。最新仕様・再検証は末尾参照。
+実施日時：2026-12-27 20:39～20:45 JST (UTC+09:00)
+基点：c94f410e422731f72ae70fbdf73939f230e5a961、PR #22 fix/game-162-icon（PR #20依存）
+対象：Issue #23のみ。配布候補のソース修正。バージョン番号は維持、配布ZIP・exe・PDFの更新/公開は行っていない。
+環境：dot専用クラウド Debian GNU/Linux 13 x86_64、Linux 6.18.64、Python 3.12.16、
+      Tkinterあり・DISPLAYなし、Blender 4.3.2（対象は3.6.23 + 固定アドオン）。
+      PDF固定依存 ReportLab 4.4.9 / Pillow 11.3.0 を一時領域に導入。
+      Windows 11/Python 3.14.6、ETS2/ATS、実際のConversion Toolsなし。
+資料：GitHub基点のソース・既存CC0サンプルのみ。取得ファイルはGit blob SHAを確認。
+      実ゲームデータ、実人物モデル、秘密情報を使用せず。PNGアクセサリ作成ツールは変更なし。
+
+【原因と方式選定】
+・通知：旧pollは空観測→is_alive falseの間に結果が来ても疑似失敗を追加。
+  ジョブIDつき通知方式は広範囲の変更、join待ちはGUI停止の問題があるため不採用。
+  終了確認後の再読込を選択。終了後に通知は増えないため、本当に空の時だけ疑似失敗を投入。
+・初回：チェック済み空欄が検査されず、解除しても以前のdefsが残る。
+  全選択を検証してから一括反映、解除のdefsを空にする。通常設定の手動def経路は変更しない。
+  最終保存失敗時にapp.settingsだけ更新されることも防ぐ。
+・出力：ZIP/CRC/コピーに中止が渡らず、旧一時ZIPの排他作成失敗でも既存partialを削除していた。
+  完成フォルダへ直接コピーして後で削除する方式は途中の見かけが完成名になるため不採用。
+  別ドライブの作業領域からのrenameも不可能なことがあるため不採用。
+  出力先と同じドライブの専用.partialにZIP・project・reportを作り、最終中止確認後のrenameを公開境界とする。
+  Windowsは非上書きrename、POSIX試験では排他的に確保した自分の空フォルダだけを置換。
+  境界後に来た中止は正常完了を取り消さない。OSの長い単一I/O中は直ちには中断しない。
+  ZIP圧縮・CRC読み込み・SHA-256・コピーは1MiBごと、参照検査はファイル単位で確認。
+  内部作業ZIPは完成先を意味しない。通常の例外/中止で一時資材を除去。OS強制終了や物理的書込不能で
+  一時フォルダの削除ができない場合は.partialが残り得る。完成名ではない。既存同名は変更しない。
+・PDF：固定版維持を選択。既存PDFは変更せず、次回のbuild_releaseでは--skip-build含め固定版チェック・
+  再生成必須。package_audit.jsonに実際の版を記録。固定版/フォント不一致ならZIP作成前に停止。
+
+【旧版再現（固定タイミング・模擬、2026-12-27 20:41頃）】
+tests/test_issue23.py 初期5試験を旧版で実行：
+  1. is_alive呼出時にdone/failed/cancelledを投入してfalse：旧版は成功直後の次runner消失、
+     失敗・中止はarchive_failed_jobが2回。3条件とも失敗を再現。
+  2. ETS2有効・ATSチェック済み空文字/空白：旧版はエラー0回で次へ。2条件とも再現。
+  3. 前回ATSの手動defs、ATSチェック解除：旧版はdefsが残る。再現。
+  4. コピー中止API：旧publish_buildはcheck_cancelを受け取れずTypeError（中止経路未実装）。
+  5. 同名partialを用意しZIP作成：FileExistsError後、旧版は既存partialを消去。再現。
+旧版既存テスト85件：79成功、6件はTkの画面に接続できずTclError。実環境の不足。
+
+【修正後の自動/模擬試験：tests/test_issue23.py 全15件成功】
+01 test_terminal_arrives_during_liveness_check：空キュー→is_alive時結果追加、done/failed/cancelled。
+   期待：結果確定各1回・doneから開始した次ジョブ保持。実測：成功1回、次runner保持、
+   失敗/中止のアーカイブ各1回、疑似失敗なし。
+02 test_checked_blank_is_rejected_without_partial_update：空/空白のチェック済みATS、ETS2は有効。
+   期待：両方の設定を変えず警告、進まない。実測：エラー各1回、設定同一、move 0回。
+03 test_none_selected：両方解除。期待：警告、以前の設定同一。実測：一致。
+04 test_unchecked_game_clears_only_wizard_defs：ETS2有効、ATS解除、以前のATS手動defの実ディレクトリ。
+   期待：ATS非表示、通常手動defは残る。実測：wizard ATS game/defs空、definitions_for=None、
+   ウィザード外の同じ手動defsは従来通りPathを返す。
+05 test_selection_retry_back_and_completion_save：2番目の不正パス→再試行、戻る、ATS解除、準備、保存失敗→再保存。
+   期待：全選択検証、ETS2のみ準備、保存失敗はアプリ設定変更なし、再保存後反映。
+   実測：準備1回(ETS2)、ATS空、失敗時旧値保持・closeなし、再試行後setup_completeと既存キー保持。
+06 test_zip_checks_cancel_and_preserves_foreign_partial：既存partial。期待：排他エラーでも保持。
+   実測：foreignのバイト保持、最終ZIPなし。
+07 test_zip_cancel_in_compress_and_crc：3MiB+17の合成DDS、ZIP member書込/読込それぞれ3回目の確認で中止。
+   期待：両段階でInterruptedError、最終ZIP/partialなし。実測：一致、正常再試行はCRC正常、元データバイト一致。
+08 test_crc_failure_never_creates_final_zip：CRC失敗を模擬。期待：整合性エラー、最終ZIP/partialなし。実測：一致。
+09 test_copy_new_missing_source_and_write_failure_preserve_existing：入力欠損、fsync ENOSPC、同名ファイル。
+   期待：部分コピー削除、同名は上書きしない。実測：欠損/ENOSPCで宛先なし、既存original保持。
+10 test_publish_checks_cancel_during_copy：2MiB+17 ZIP相当のコピー中、5回目の確認で中止。
+   期待：完成フォルダ・partialなし、reportの元パス保持。実測：一致。
+11 test_publish_all_checkpoints_cancel_without_final_folder：実ファイルコピー・SHA検査・JSON・最終境界。
+   正常時24確認点、出力ZIPバイト一致・レポート最終パス一致。24点を1点ずつ中止して再試行。
+   期待：全24試行で完成名/partialなし、report不変。実測：24/24成功。
+12 test_publish_collision_during_copy_and_sha_mismatch：既存同名、準備中に同名を他者作成、SHA不一致。
+   期待：既存/後発のファイルを保護、SHA不一致で公開なし。実測：original/late保持、partialなし。
+13 test_publish_write_failure_and_late_cancel：コピーfsync失敗、公開renameの直後にcancel。
+   期待：失敗は完成なし、境界後は正常完成保持。実測：両方一致。
+14 test_app_build_passes_cancel_from_conversion_to_publish：App.build経由、変換終了直後に中止。
+   期待：publishで中止・完成なし、内部report cancelled。実測：一致（外部変換は模擬）。
+15 test_pdf_pin_check：固定版メタ情報一致、ReportLab/Pillow個別不一致。
+   期待：一致通過、不一致は各エラー。実測：3条件一致（版メタ情報模擬）。
+
+【既存テスト/実環境試行】
+・PYTHONPATHに一時PDF依存を加え python -m unittest discover -s tests -v：
+  100件中94成功（既存79＋新規15）、失敗0、実行不能6（下記TclError）。1.103秒。
+  既存の同名保護、参照不足によるZIP作成拒否、CRC正常、ゲームdefキャッシュ、変換失敗、
+  処理ログ失敗/死んだworker、複数車種、モデル設定等が成功。test_multi_vehicleの既存模擬packは
+  新しい中止コールバックを受け取るように更新（結果の条件は維持）。
+・GUI 6件未実施：test_blender_adjustments_survive_without_numeric_fields、
+  test_detail_scroll_stays_bounded_and_does_not_change_bone_choices、
+  test_first_vehicle_selection_maps_a_preview_page_after_both_tabs_disabled、
+  test_preview_review_and_next_action_share_display_apply_confirm_stages、
+  test_review_workflow_advances_right_left_output_despite_blender_roundoff、
+  test_startup_inspection_preserves_saved_manual_bones_and_review。
+  Tk()がDISPLAYなしでTclError。仮想画面：Xvfbなし、apt downloadではパッケージ解決不可、
+  Xorg dummyの起動はlocal/unix listening socket作成不可。GUI実目視と通常画面からの一連操作は未実施。
+・実Blender：Runner/blender_jobの通常preflightをBlender 4.3.2で呼出。既存3.6版チェックで
+  「この版のツールはBlender 3.6系を使用してください。」と明示拒否。期待通り版の誤認なし。
+  3.6+固定アドオン、ゲームアーカイブ、Windows Conversion Toolsがないため実サンプル読込/変換・
+  実MOD出力、各Blender独立テストは未実施。3.6の保守終了と移行は別途検証が必要。
+・PDF：初期Cloud ReportLab 4.4.10 / Pillow 13.0.0 は版不一致で終了。固定版を一時領域に実導入、
+  verify_pdf_dependenciesで4.4.9/11.3.0を確認。build_release.py --skip-build 実行→メイリオなしで
+  ステータス1、deliverables未生成、HTML SHA256 edee91a1ac7cb8ce4beff2022d73aacf4b0c226827f63ff7a29e205d91b13446
+  は前後一致。旧PDFはGitツリーの既存blobを維持。PDFの再生成・全章レイアウト/日本語目視は未実施。
+  次の配布候補はWindowsで固定版・メイリオによる再生成と目視が必要（docs/BUILD.md記載）。
+・compileall：app.py/passenger/packaging/tests 成功。実通信はGitHubソース取得と固定PDF依存の取得のみ。
+  初回外部ツール取得、クリーンWindows、ETS2/ATSゲーム内装着、保守中Blender移行、SCS配布条件の最終確認、
+  初心者受入、Windows rename/実ディスクI/Oの目視は未実施。一般公開の合格判定ではない。
+・mainおよびPR #20/#22の作業ブランチ、PNGアクセサリ作成ツール、本人PCは変更しない。
+  新規の積み上げPRはfix/game-162-iconを対象にし、#22/#20の変更を混入させない。
+
+
+【Astraレビュー再修正・再検証】2026-12-27 20:50～20:54 JST
+対象：PR #24 fix/issue23-release-checks、直前コミット 6c61e2739b318de060c739cfd09496b41177431c。
+対象版：1.1.0-beta.11の配布候補ソース（版変更・配布ビルドなし）。
+環境：同じdot専用Linux 6.18.64 x86_64 / Debian 13、Python 3.12.16。
+ReportLab 4.4.9、Pillow 11.3.0を一時領域で使用。DISPLAYなし、Windows実機なし。
+作業範囲：storage.py、test_issue23.py、README、BUILD.md、本記録のみ。
+
+■ 指摘の再現
+旧PRコードでtest_publication_names_and_report_lastを追加・実行した結果、外部出力先の
+.job-…partialへのmkdirが観測され、許可名以外としてFAIL（1試験）。指摘通り。
+外部の一時資材禁止は従来の保存要件であり、同一ドライブのrename方式は不採用に変更。
+作業領域からフォルダをrenameする案は別ドライブで成立せず、完成名に直接排他作成＋
+レポートを最後に出す方式を採用。外部に一時名を一度も作らない。内部ZIPの.partial、
+JSONのatomic_json一時ファイルはツール内作業領域に残す従来方式を維持。
+
+■ 完了境界と既存データの保護
+1) 出力先の新規完成名ディレクトリをmkdir(exist_ok=False)。既存同名の中へは書き込まない。
+2) 各ゲームZIPはxbで排他作成。チャンク中止確認・flush/fsync・SHA-256照合。
+   project.jsonも排他コピーし、元とSHA-256を照合。内部のCRC/参照検査は以前と同じ。
+3) published_report.json（最終出力パス入り）は作業領域内でatomic_jsonにより生成する。
+   上記全ファイルの照合が済んでから、外部build_report.jsonを最後にxbで作成し、
+   flush/fsync・SHA-256照合・最後の中止確認を行う。そこで完了を確定して正常通知。
+4) 中止・例外時は今回の排他作成に成功したファイルを登録順の逆で削除（レポートから）。
+   ファイルの作成時のdev/inoと現状を比較。別ファイルへの置換・競合・関係ないファイルは保護。
+   ディレクトリは自分が作成し空の場合のみrmdir。rmtreeは使わない。
+   保存先自体の差し替えを検知したら安全のため削除を拒否。片付け不能時はエラーとして伝える。
+5) 完了確定後の中止は完成物を取り消さない。別ドライブでもフォルダやレポートの可視化を
+   原子的には保証しない。正常完了通知までファイルを使用・変更しないことをREADMEに明示。
+   強制終了、削除自体の失敗、外部アプリが書込中のパスを同時に差し替える場合等は
+   未完了ファイルが残り得る。OSの操作と同時に行われる任意の外部改変への原子性は保証しない。
+
+■ 新規・拡張試験（自動、合成ファイル＋実ファイルI/O、一部故障注入）
+・test_publication_names_and_report_last：ETS2/ATS 2ZIP、project、結果レポート。
+  os.mkdirとPath.openの実呼出を監視し、外部は完成フォルダと4成果物のxbのみ許可。
+  期待：外部の一時名0、結果レポートの作成前にZIP2個/projectのバイト一致と内部レポート確認。
+  実測：作成順はフォルダ→test.zip→ats.zip→project.json→build_report.json。
+  5名のみ・順序一致、JSONと戻り値のreport一致。
+・test_publish_all_checkpoints_cancel_without_final_folder（拡張）：
+  2ゲームの正常実行で計42中止確認点。1～42点それぞれでInterruptedErrorを発生させる。
+  期待：全42回、今回の完成名フォルダを削除、既存keep.txtとreport変更なし、外部一時名ゼロ。
+  実測：42/42成功、既存バイト保持・外部一時名0（全試行のmkdir/書込openを監査）。
+  最終結果レポートコピー/照合中の中止を含む。
+・test_publish_collision_during_copy_and_sha_mismatch（拡張）：
+  既存同名フォルダ、各4成果物名への後発の同名競合およびZIPのSHA不一致。
+  期待：同名を一切上書きせず、今回作ったものだけ除去、他者の同名ファイル/フォルダ保持。
+  実測：旧フォルダoriginal保持、4/4 late保持、他の今回作成ファイル0、SHA不一致は全除去。
+  4競合とSHA不一致では外部一時名0。
+・test_publish_write_failure_and_late_cancel（拡張）：
+  4成果物の各fsync失敗(ENOSPC)、作業領域内のレポート生成失敗、正常確定直後に中止。
+  期待：異常時の自分の出力0、正常確定後の完成物保持。
+  実測：4/4＋内部生成1/1で外部完成フォルダなし、正常確定後は4ファイル/レポート一致。
+・test_publish_partial_write_and_json_integrity（新規）：
+  各ZIP/project/reportのwriteで1バイトだけ書き込みENOSPC（4条件）。
+  project、結果レポートのコピー直後に同一ファイルの先頭バイトを変え照合失敗（2条件）。
+  期待：全6条件で検出・自分の部分出力なし・元report保持・外部一時名0。
+  実測：6/6成功。
+・test_publish_preserves_unrelated_and_replaced_entry_on_rollback（新規）：
+  先に作成されたZIPを別inodeのファイルに置換し、他者の無関係なファイルを追加して次コピーを中止。
+  期待：その2点は削除せず、元reportの途中更新なし。実測：replacement/foreignの2バイト列を保持、
+  他ファイルなし。外部アプリによる意図的な同時書換えの原子的保護を保証する試験ではない。
+・実別ファイルシステム：ツール側work（st_dev=65040）→/tmp一時試験出力（st_dev=39）。
+  2個の実ZIPを生成してpublish_build。期待：2ZIP/project/reportのみ、CRC/SHA-256正常、
+  JSONと戻り値一致、既存keep保持。実測：すべて一致（実Linux I/O、Windows別ドライブではない）。
+
+■ 回帰・文書
+PYTHONPATH=固定PDF依存 python -m unittest discover -s tests -v：103件中97成功
+（旧既存79＋Issue #23回帰18）、6件は前回と同じDISPLAYなしでTclError（実行不能、上記一覧）。
+1.199秒。Issue #23単独18/18成功（0.423秒）。compileall成功。
+docs/BUILD.md：配布ビルドが自動でHTML/PDFを再生成することを手順4に統合。
+手動build_manual.pyは単独確認の任意操作、連続コマンド例から削除。実ビルドの固定版ガードは変更なし。
+README：外部一時名禁止、非原子的可視化、レポート最後、完了通知、限定ロールバックを記載。
+前回の検証記録中の.partialフォルダ公開方式、24確認点、rename境界は初回PRの履歴であり撤回・更新。
+実Windowsファイル属性/別ドライブ、GUI、Blender 3.6+固定アドオン、実ゲーム、PDF再生成/目視は未実施。
+理由は前記の環境不足と今回レビュー範囲外。Work/Codex起動、本人PC操作、配布・マージ・メールなし。
+
+【Astraレビュー再修正：第7章のZIP名案内】2026-12-27 21:03 JST
+対象：1.1.0-beta.11、PR #24、直前コミット 2d0478511e92ec66b865ce619169e8d5f1259625。
+環境：dot専用Linux 6.18.64 x86_64、Python 3.12.16。実ゲーム・本人PCは利用しない。
+対象：docs/manual_content.json と docs/manual.html の第7章初行、検証記録のみ。
+根拠：passenger/build.py は project["asset_id"] + "_" + game.lower() + ".zip" を生成し、
+      passenger/storage.py は source.name のまま出力先にコピーする。
+変更前の「ets2.zipをETS2、ats.zipをATSへ使用します。」は固定ファイル名と誤解される。
+変更後：「出力フォルダを開き、対象ゲームのZIPを確認します。末尾が _ets2.zip のファイルをETS2、_ats.zip のファイルをATSに使います。」
+検証（自動・静的照合＋合成/模擬外部変換）：
+  1. 修正前後のJSONをパース。第7章（id=game）の最初の手順だけが変化し、他項目は全て一致。
+     HTMLも該当文1箇所のみ置換、他のバイトを維持。旧文は両ファイルから除去。成功。
+  2. packaging/build_manual.py のHTML生成部分のみ一時ディレクトリで実行（PDF部は未実行）。
+     期待：JSONから生成したHTMLと修正済みHTMLの全12章が一致。実測：改行形式を正規化し全文一致。
+  3. 実build_project/publish_buildを合成プロジェクト asset_id=p1234567890、ETS2/ATS各1車種で実行。
+     Blender・Converter・ZIPへのゲーム資材変換のみ模擬し、合成ZIPを作成。
+     期待：両ゲームの末尾とマニュアル記載が一致し、出力先とレポート内の実ファイル名も一致。
+     実測：p1234567890_ets2.zip / p1234567890_ats.zip、両方のSHA-256とCRCが一致。
+     完成フォルダはこの2ZIPとproject.json/build_report.jsonの4ファイル。成功。
+未実施：WindowsでのPDF再生成・表示目視（依頼通りPDFは変更しない）、実ゲームへの導入。
+アプリ、変換・公開処理、生成コード、その他の文書は変更なし。今回の文書修正に対する
+上記3確認は成功。前回の103件全回帰はアプリ差分なしのため再実行せず、前回結果を維持。
+マージ・公開・メール・Work/Codex起動・委任なし。
+
+【本人追加依頼：Tk予約解除・未編集時の終了確認】2026-12-28 08:54～09:01 JST
+対象：1.1.0-beta.11 / PR #24 fix/issue23-release-checks / 基点 2b10564a98e70a6f23dd3e52084929229992dd81。
+環境：dot専用 Debian Linux 6.18.64 x86_64、Python 3.12.16、Tcl 9.0.5 / Tk 9.0。
+DISPLAYなし。AF_UNIXソケット作成を試したがPermissionError (Operation not permitted)。
+Windows実機・実ゲーム・Blender外部ツール・配布物なし。合成データ、Tcl実予約、模擬UIで検証。
+変更：app.py、passenger/ui_timers.py、passenger/setup_ui.py、既存2テストと新規test_ui_lifecycle.py、本記録。
+
+■ 原因・対策・選定
+本人実機報告：test_blender_adjustments_survive_without_numeric_fields→test_detail_scroll_stays_bounded_and_does_not_change_bone_choices の順で、前Tk.destroy後のupdate_adjustment_scroll 10件、poll 1件がinvalid command name。
+旧AppはTkinter.after/after_idleのIDを保持せず、所有者destroyでPython/Tclコマンドだけが消え、予約が残る。
+警告抑制、after infoの全件取消、winfo_existsだけのガードは不採用（他者予約を消す/無効コマンドは実行前に失敗）。
+OwnedAfterを導入：root（poll・起動/車種読込待ち・環境確認・モデル確認・setup待ち・終了待ち）、
+詳細スクロールcanvas（scroll、同一キーを集約）、初回setupウィンドウ（tick）の所有者別。
+実行前に自分の予約を管理表から除去し再予約可。所有者自身の<Destroy>時と正常終了時に
+管理表のIDだけafter_cancel。子のDestroyで親の予約は消さない。直接destroyにも対応。
+新規/開き直し時は前のモデル確認予約だけ取消。setupの「あとで設定」もtickの所有者解除。
+既存テストにあった全予約一括解除を削除し、指摘された2件ではdestroy後に自分の予約が残っていないか確認。
+
+保存確認の旧原因：初回saved_snapshot=None、保存読込時のUI反映・gather前の値との差異、
+open/newで基準がNone、後続の自動車種読込/モデル確認が派生項目を更新。
+新規・復元・ファイル開く・CLI --projectはUI反映後にgatherを通した深いコピーを基準とする。
+通常のセーブ成功時は従来のgather後のコピーを保持し、失敗/キャンセル時は更新しない。
+プリセット適用は実編集なので基準にしない。数値等の不正入力も未編集扱いにしない。
+非同期inspect/scanの完了直前に比較し、未編集だった場合だけ自動正規化後の基準に更新。
+実編集があれば基準を更新しない（ジョブ中にユーザーが変更しても保護）。
+全フィールドへの単純なdirtyフラグでは正規化/元に戻した編集を区別できないため、
+gatherと同じ正規化の比較＋自動処理の限定基準更新を採用。
+終了時は未反映Blenderの破棄承認を先に確認。以後の保存確認の取消・保存失敗・設定保存失敗でも
+dirtyマーカーを消去しない。破棄に同意した終了時に限りUI側のプロジェクト保存を許可。
+反映中は待機/実行中の中止を維持。成功した終了だけ所有予約とウィンドウを片付ける。
+
+■ 旧版再現
+・同一実Tclで所有者after_idleを登録、旧式のTclコマンド削除のみを模擬→updateでbgerror
+  「invalid command name」1件。実Tkの2テスト連続は環境不足で未実施、件数10+1は本人の実機報告。
+・旧commitのApp.closeを同じ合成UIで呼出：新規saved_snapshot=None、および正規化前の
+  name="  Passenger  "のコピーに対して未編集の終了で両条件とも保存確認1回を再現。
+
+■ 回帰 test_ui_lifecycle.py（14件：12成功、実Tk 2未実施）
+1 test_real_tcl_old_destroy_leaves_after_then_fix_cancels_only_own：
+  実Tcl、root poll予約1、詳細scroll 10回→1予約、他者idle 1。
+  子Destroyでroot予約維持、詳細Destroyでscroll消去、root Destroyでpoll消去。
+  実測：他者予約だけ残り正常実行1回、管理対象0、bgerror 0。Destroyイベントは模擬。
+2 test_executed_callback_unregistered_and_can_reschedule：
+  実Tclで予約実行中に同キーを再予約。実測：実行順first→next、管理表空、
+  close後の予約0、after info空。成功。
+3 test_new_and_initial_blank_close_without_prompt：
+  新規UI/gather、name変更でdirty、新規し直して終了。期待：未編集で保存確認0、
+  root/detail closeとdestroy各1。実測一致（変数は実Tcl、ウィジェット/終了は模擬）。
+4 test_open_legacy_normalization_then_async_inspect_clean：
+  JSONを実読込、name前後空白/空の骨名を正規化、保存モデル自動再確認で骨対応更新。
+  実測：name Saved、空欄除去、hips new、dirty false、終了保存確認0。
+  外部Blenderは模擬。
+5 test_async_inspect_does_not_clear_edit_while_job_running：
+  モデル確認中にname編集後に完了通知。実測：dirty true、保存確認1、取消でdestroy 0。
+6 test_scan_reconciles_saved_selection_but_not_user_edit：
+  保存済み車種旧ID→新IDの自動更新。実測：dirty false、次の読込中に編集ならdirty true。
+  終了時保存確認1、取消。外部Converterは模擬。
+7 test_invalid_fields_save_failure_and_cancel_preserve_project：
+  数値欄invalid→保存確認、取消→終了なし。編集後保存失敗→終了なし・dirty true。成功。
+8 test_blender_discard_then_save_cancel_or_failure_keeps_dirty_marker：
+  実JSON dirtyマーカーあり。Blender破棄拒否は保存確認なし、破棄承認後の保存確認取消は
+  マーカー維持、保存失敗も維持。全条件で終了なし。成功。
+9 test_save_success_and_reopen_then_actual_edit：
+  実save_project、保存関数は一時JSONへの書込に置換。保存成功→dirty false、
+  name編集→true、保存済み開き直し→false。成功。
+10 test_actual_edit_discard_and_settings_failure：
+  編集後破棄承認、設定書込失敗で終了なし、基準維持。再操作正常で終了。成功。
+11 test_pending_worker_retries_close_and_cancels_only_when_running：
+  実行中の中止要求1回・close予約、反映結果待ちで終了抑止、完了後は確認なし正常終了。成功。
+12 test_real_save_failure_during_close_does_not_discard_blender_marker：
+  保存処理自身の書込をENOSPC相当に模擬。Blender破棄承認と保存承認後、保存失敗、
+  マーカー・実編集保持、destroy 0。成功。
+13 test_direct_detail_root_and_setup_destroy_only_owned_timers：
+  実Tk：詳細を直接destroy→根のpollと他者予約維持、setup稼働中root直接destroy→
+  rootとsetup予約消去。期待をテスト化。DISPLAYなしでskip、実測なし。
+14 test_initial_later_setup_close_and_saved_restart_reopen_without_prompt：
+  実Tk：初回「あとで設定」tick解除→保存確認なし終了、保存値の再起動と開き直し→
+  保存確認なし、root/detail予約解除。テスト化。DISPLAYなしでskip、実測なし。
+
+■ 全回帰
+python -m unittest discover -s tests -v：117件中109成功（従来97＋新規12）。
+既存Tk 6件はDISPLAYなしでTclError、新規実Tk 2件は同条件でskip、計8未実施。
+その他実施分の失敗0（全体コマンドはTk環境エラーで非ゼロ）。1.241秒。
+新規単独14件中12成功、2実Tk未実施、0.062秒。compileall成功。
+既存2件の全体取消を削除し、指摘された2件のdestroy後の所有予約検査を追加。Windowsで同一プロセスの
+連続実行・警告0、初回/保存済み起動/開き直しのGUI実測はAstra側で再確認が必要。
+ユーザー実機の旧報告は再現条件として引用し、dot側の実測と区別。実外部ツール/ゲーム、PDF・配布物は今回対象外。
+作業ブランチのみ更新。マージ・公開・メール・Work/Codex/他サービス委任なし。

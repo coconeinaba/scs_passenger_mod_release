@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "tools": [
+    {
+      "id": "blender",
+      "version": "3.6.23",
+      "filename": "blender-3.6.23-windows-x64.zip",
+      "url": "https://download.blender.org/release/Blender3.6/blender-3.6.23-windows-x64.zip",
+      "sha256": "e3296eba7eab32c2e5182459ec7614af32224eee2bd32c9d0a08ffd751c54f3b",
+      "target": "blender-3.6.23-windows-x64",
+      "archive_root": "blender-3.6.23-windows-x64",
+      "required": [
+        "blender.exe"
+      ],
+      "license": "GPL-2.0-or-later"
+    },
+    {
+      "id": "scs",
+      "version": "2.4.1",
+      "filename": "scs_blender_tools_addon.zip",
+      "url": "https://github.com/SCSSoftware/BlenderTools/releases/download/v2.4.1/scs_blender_tools_addon.zip",
+      "sha256": "c38df76fbdb4f703fdd72493eda30bdac32b56e50052ec8b3c5f5767ee226649",
+      "target": "addons/io_scs_tools",
+      "archive_root": "io_scs_tools",
+      "required": [
+        "__init__.py"
+      ],
+      "license": "GPL-2.0-or-later"
+    },
+    {
+      "id": "vrm",
+      "version": "4.7.1",
+      "filename": "VRM_Addon_for_Blender-4_7_1.zip",
+      "url": "https://github.com/saturday06/VRM-Addon-for-Blender/releases/download/v4.7.1/VRM_Addon_for_Blender-4_7_1.zip",
+      "sha256": "1fba87c3c6b2f995120f76c023bb11ab108b0a4a276872b4c10b20fae73e65ca",
+      "target": "addons/io_scene_vrm",
+      "archive_root": "VRM_Addon_for_Blender-release",
+      "required": [
+        "__init__.py"
+      ],
+      "license": "MIT"
+    },
+    {
+      "id": "mmd",
+      "version": "2.10.3",
+      "filename": "mmd_tools-v2.10.3.zip",
+      "url": "https://github.com/MMD-Blender/blender_mmd_tools/releases/download/v2.10.3/mmd_tools-v2.10.3.zip",
+      "sha256": "c88e2f2ccffe5cb9f6b81e39ef3d4b906daae0b63b980e5cc13e48fdff09cfa3",
+      "target": "addons/mmd_tools",
+      "archive_root": "mmd_tools",
+      "required": [
+        "__init__.py"
+      ],
+      "license": "GPL-3.0-or-later"
+    },
+    {
+      "id": "pix",
+      "version": "3cd4e73a86d0c6bd28e117664c50a36cabeccf38",
+      "filename": "converter_pix.exe",
+      "url": "https://raw.githubusercontent.com/mwl4/ConverterPIX/3cd4e73a86d0c6bd28e117664c50a36cabeccf38/bin/win_x64/converter_pix.exe",
+      "sha256": "60310ee8e01563145b71a8fb62f63d7a8b03906334e84e1463918f615f192ed2",
+      "target": "converter_pix.exe",
+      "required": [],
+      "license": "LGPL-3.0-or-later"
+    },
+    {
+      "id": "conversion",
+      "version": "2.21",
+      "filename": "conversion_tools_2_21.zip",
+      "url": "https://download.eurotrucksimulator2.com/conversion_tools_2_21.zip",
+      "sha256": "c9622cc0fe7719942bc1b7918a8745f48ef603f30a32b052259de83909f4bb75",
+      "target": "conversion_tools",
+      "archive_root": "",
+      "required": [
+        "bin/win_x64/tools/resconvert.exe",
+        "base/effect/def/effect_family.sii"
+      ],
+      "license": "SCS Software proprietary tools"
+    }
+  ]
+}
